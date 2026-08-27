@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import logging
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import requests
 from pypdf import PdfReader, PdfWriter
@@ -40,11 +41,26 @@ class MergeResult:
         return len(PdfReader(io.BytesIO(self.pdf)).pages)
 
 
-def download_label(session: requests.Session, order: Order, timeout: int) -> bytes:
-    """Fetch one label PDF, or raise :class:`LabelError`."""
+def download_label(
+    session: requests.Session,
+    order: Order,
+    timeout: int,
+    auth: tuple[str, str] | None = None,
+    auth_host: str = "",
+) -> bytes:
+    """Fetch one label PDF, or raise :class:`LabelError`.
+
+    Documented label URLs live on the Shipway host itself
+    (``app.shipway.com/shipping_labels/<hash>_thermal.pdf``), so credentials
+    are attached when -- and only when -- the URL is on that same host. A
+    label served from a courier CDN never sees the licence key.
+    """
+    same_host = bool(auth) and urlsplit(order.label_url).netloc.lower() == auth_host
 
     def call() -> requests.Response:
-        resp = session.get(order.label_url, timeout=timeout)
+        resp = session.get(
+            order.label_url, timeout=timeout, auth=auth if same_host else None
+        )
         if resp.status_code == 429 or resp.status_code >= 500:
             raise LabelError(f"HTTP {resp.status_code}")
         return resp
@@ -67,7 +83,11 @@ def download_label(session: requests.Session, order: Order, timeout: int) -> byt
 
 
 def merge_labels(
-    session: requests.Session, orders: list[Order], timeout: int
+    session: requests.Session,
+    orders: list[Order],
+    timeout: int,
+    auth: tuple[str, str] | None = None,
+    auth_host: str = "",
 ) -> MergeResult:
     """Download every label and concatenate them into one PDF.
 
@@ -81,7 +101,7 @@ def merge_labels(
 
     for order in orders:
         try:
-            raw = download_label(session, order, timeout)
+            raw = download_label(session, order, timeout, auth=auth, auth_host=auth_host)
             reader = PdfReader(io.BytesIO(raw))
             if reader.is_encrypted:
                 # An empty user password is common for generated labels.

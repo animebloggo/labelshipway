@@ -89,15 +89,22 @@ def retry(
     raise last
 
 
-def first_present(mapping: dict, keys: Iterable[str]) -> object | None:
-    """Return the first non-empty value among ``keys``.
+_EMPTY = (None, "", [], {})
 
-    The Shipway response shape could not be verified against live docs, so
-    field lookups go through candidate key lists rather than one hard-coded
-    name.
+
+def first_present(mapping: dict, keys: Iterable[str]) -> object | None:
+    """Return the first non-empty value among ``keys``, ignoring case.
+
+    Field lookups go through candidate key lists rather than one hard-coded
+    name, because the documented Shipway payloads are inconsistent about
+    casing -- the push response returns ``AWB`` in caps while order fields are
+    lower-case.
     """
+    lowered = {str(k).lower(): v for k, v in mapping.items()}
     for key in keys:
         value = mapping.get(key)
-        if value not in (None, "", [], {}):
+        if value in _EMPTY:
+            value = lowered.get(key.lower())
+        if value not in _EMPTY:
             return value
     return None

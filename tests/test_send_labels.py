@@ -130,8 +130,8 @@ def test_failed_labels_are_not_recorded_and_the_owner_is_told(config, wired, mon
 
     real_merge = send_labels.merge_labels
 
-    def merge_with_one_failure(session, orders, timeout):
-        result = real_merge(session, [orders[0]], timeout)
+    def merge_with_one_failure(session, orders, timeout, **kwargs):
+        result = real_merge(session, [orders[0]], timeout, **kwargs)
         result.failures.append((orders[1], "HTTP 403"))
         return result
 
@@ -151,7 +151,7 @@ def test_failed_labels_are_not_recorded_and_the_owner_is_told(config, wired, mon
 def test_total_label_failure_raises_rather_than_sending_an_empty_pdf(config, wired, monkeypatch):
     wired([order(1)])
 
-    def merge_nothing(session, orders, timeout):
+    def merge_nothing(session, orders, timeout, **kwargs):
         return MergeResult(pdf=b"", included=[], failures=[(orders[0], "HTTP 500")])
 
     monkeypatch.setattr(send_labels, "merge_labels", merge_nothing)
@@ -191,14 +191,15 @@ def test_label_downloads_do_not_reuse_the_shipway_authenticated_session(config, 
     """Shipway Basic auth must never be sent to whatever host serves the PDF."""
     seen = {}
 
-    class AuthedShipwaySession:
-        auth = ("ops@example.com", "licence-key")
-
-    def fake_merge(session, orders, timeout):
-        seen["auth"] = getattr(session, "auth", None)
+    def fake_merge(session, orders, timeout, **kwargs):
+        seen["session_auth"] = getattr(session, "auth", None)
+        seen["scoped_auth_host"] = kwargs.get("auth_host")
         return MergeResult(pdf=make_pdf(1), included=list(orders), failures=[])
 
     monkeypatch.setattr(send_labels, "merge_labels", fake_merge)
     wired([order(1)])
     assert send_labels.run(config) == 0
-    assert seen["auth"] is None
+    assert seen["session_auth"] is None, "label session must not carry Shipway auth"
+    assert seen["scoped_auth_host"] == "app.shipway.com", (
+        "auth is passed per-URL and host-scoped instead"
+    )

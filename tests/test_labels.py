@@ -93,3 +93,40 @@ def test_every_label_failing_yields_an_empty_result():
     assert result.pdf == b""
     assert result.page_count == 0
     assert len(result.failures) == 1
+
+
+# --- credential scoping ---------------------------------------------------
+
+class AuthRecordingSession:
+    def __init__(self, content):
+        self.content = content
+        self.seen = []
+
+    def get(self, url, timeout=None, auth=None, **kwargs):
+        self.seen.append((url, auth))
+        return FakeResponse(self.content)
+
+
+AUTH = ("ops@example.com", "licence-key")
+
+
+def test_auth_is_sent_for_labels_on_the_shipway_host():
+    """Documented labels live at app.shipway.com/shipping_labels/...pdf."""
+    url = "https://app.shipway.com/shipping_labels/a3359e03_thermal.pdf"
+    session = AuthRecordingSession(make_pdf(1))
+    download_label(session, order(1, url), timeout=5, auth=AUTH, auth_host="app.shipway.com")
+    assert session.seen == [(url, AUTH)]
+
+
+def test_auth_is_withheld_from_any_other_host():
+    url = "https://cdn.some-courier.example/labels/abc.pdf"
+    session = AuthRecordingSession(make_pdf(1))
+    download_label(session, order(1, url), timeout=5, auth=AUTH, auth_host="app.shipway.com")
+    assert session.seen == [(url, None)]
+
+
+def test_auth_is_withheld_from_a_lookalike_subdomain():
+    url = "https://app.shipway.com.evil.example/labels/abc.pdf"
+    session = AuthRecordingSession(make_pdf(1))
+    download_label(session, order(1, url), timeout=5, auth=AUTH, auth_host="app.shipway.com")
+    assert session.seen == [(url, None)]

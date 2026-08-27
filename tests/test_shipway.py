@@ -120,7 +120,7 @@ def test_fetch_orders_passes_status_and_date_window(config):
 
     assert [o.order_id for o in orders] == ["1"]
     _method, url, params = session.calls[0]
-    assert url.endswith("/getOrders")
+    assert url.endswith("/getorders")
     assert params["status"] == "Ready To Ship"
     assert params["from_date"] and params["to_date"]
 
@@ -177,3 +177,49 @@ def test_probe_refuses_write_capable_paths(config):
         candidates=["/pushOrderData", "/getOrders"]
     )
     assert [r["path"] for r in results] == ["/getOrders"]
+
+
+# --- shapes verified against apidocs.shipway.com --------------------------
+
+def test_documented_push_response_shape_normalises():
+    """The awb_response example from the docs, verbatim (note "AWB" in caps)."""
+    order = normalise_order(
+        {
+            "order_id": "OD-10004-SS",
+            "success": True,
+            "message": "Order has been added successfully.",
+            "awb_response": {
+                "success": True,
+                "message": "AWB No. assigned Successfully",
+                "AWB": "1333110020164",
+                "carrier_id": "3411",
+                "shipping_url": "https://app.shipway.com/shipping_labels/a3359e03_thermal.pdf",
+            },
+        }
+    )
+    assert order is not None
+    assert order.order_id == "OD-10004-SS"
+    assert order.awb == "1333110020164", "uppercase AWB key must still be found"
+    assert order.carrier == "3411"
+    assert order.label_url.endswith("_thermal.pdf")
+
+
+def test_default_orders_path_matches_the_documented_endpoint(config):
+    assert config.orders_url == "https://app.shipway.com/api/getorders"
+    assert config.api_host == "app.shipway.com"
+
+
+def test_probe_refuses_the_booking_endpoint(config):
+    """/v2orders books a shipment and contains none of the banned words."""
+    results = ShipwayClient(config, session=FakeSession([])).probe(
+        candidates=["/v2orders", "/getorders"]
+    )
+    assert [r["path"] for r in results] == ["/getorders"]
+
+
+def test_default_probe_candidates_exclude_any_write_endpoint(config):
+    session = FakeSession([])
+    client = ShipwayClient(config, session=session)
+    client.probe()
+    assert all("v2orders" not in url for _m, url, _p in session.calls)
+    assert session.calls, "probe should have tried at least one path"

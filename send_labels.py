@@ -69,7 +69,8 @@ def build_manifest(batch_date: str, orders: list[Order]) -> str:
 def run(config: Config) -> int:
     # Two sessions on purpose: ShipwayClient puts Basic auth on its session,
     # and label URLs can point at a CDN or courier host. Downloading them on
-    # the same session would hand the Shipway licence key to a third party.
+    # the same session would hand the Shipway licence key to a third party;
+    # merge_labels re-attaches it only for URLs on the Shipway host itself.
     shipway = ShipwayClient(config)
     label_session = requests.Session()
     telegram = TelegramClient(config.telegram_bot_token, timeout=config.timeout)
@@ -95,7 +96,13 @@ def run(config: Config) -> int:
         log.info("DRY RUN: no PDF downloaded, no Telegram send, no ledger write.")
         return 0
 
-    merged = merge_labels(label_session, pending, config.timeout)
+    merged = merge_labels(
+        label_session,
+        pending,
+        config.timeout,
+        auth=(config.shipway_email, config.shipway_license_key),
+        auth_host=config.api_host,
+    )
 
     if not merged.included:
         raise RuntimeError(

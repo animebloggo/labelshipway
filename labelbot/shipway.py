@@ -27,8 +27,8 @@ log = logging.getLogger("labelbot.shipway")
 
 # Candidate field names, most specific first.
 _ORDER_ID_KEYS = ("order_id", "order_number", "orderid", "unique_order_id", "id")
-_AWB_KEYS = ("awb", "awb_number", "awbno", "waybill", "tracking_number", "shipment_id")
-_CARRIER_KEYS = ("carrier", "carrier_name", "courier", "courier_name", "shipper")
+_AWB_KEYS = ("AWB", "awb", "awb_number", "awbno", "waybill", "tracking_number", "shipment_id")
+_CARRIER_KEYS = ("carrier", "carrier_name", "courier", "courier_name", "shipper", "carrier_id")
 _LABEL_KEYS = ("shipping_url", "label_url", "shipping_label", "label", "awb_label_url")
 _STATUS_KEYS = ("status", "order_status", "shipment_status", "current_status")
 _ITEMS_KEYS = ("products", "items", "order_items", "product_details")
@@ -239,19 +239,30 @@ class ShipwayClient:
         Only GET, and only against paths that cannot book a shipment -- the
         point is to discover the read endpoint without touching live data.
         """
+        # Curated from apidocs.shipway.com. Deliberately excludes /v2orders --
+        # that is the "Push order with label generation" endpoint, i.e. the one
+        # that books a shipment and costs money.
         paths = list(
             candidates
             or (
                 self.config.shipway_orders_path,
-                "/getOrders",
-                "/orders",
-                "/v2/orders",
-                "/getOrderShipmentDetails",
-                "/getshipmentdetails",
-                "/getOrderStatus",
+                "/getorders",
+                "/tracking",
+                "/ndr",
             )
         )
-        forbidden = ("push", "create", "book", "cancel", "update", "delete", "generate")
+        forbidden = (
+            "push",
+            "create",
+            "book",
+            "cancel",
+            "update",
+            "delete",
+            "generate",
+            # Named explicitly: the booking endpoint contains none of the
+            # words above, so a word filter alone would happily probe it.
+            "v2orders",
+        )
         results: list[dict] = []
         for path in paths:
             if any(word in path.lower() for word in forbidden):

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -60,12 +61,13 @@ class Config:
     owner_chat_id: str
 
     # --- Shipway read path -------------------------------------------------
-    # Defaults are best guesses: apidocs.shipway.com was unreachable from the
-    # build environment, so confirm them with `python send_labels.py --probe`
-    # before the first live run. All three are overridable from Actions
-    # variables, so correcting them is a settings change, not a code change.
+    # Base URL, path and method are confirmed against apidocs.shipway.com:
+    # "GET Orders using diff parameter" -> GET https://app.shipway.com/api/getorders
+    # The query parameters it accepts are NOT documented in the indexed copy of
+    # the docs, so `--probe` is still how you confirm the filter arguments.
+    # All three stay overridable from Actions variables.
     shipway_base_url: str = "https://app.shipway.com/api"
-    shipway_orders_path: str = "/getOrders"
+    shipway_orders_path: str = "/getorders"
     shipway_orders_method: str = "GET"
 
     # Which orders count as today's batch.
@@ -79,6 +81,10 @@ class Config:
     notify_empty: bool = False
     timeout: int = 60
     state_path: str = "state/sent.json"
+
+    @property
+    def api_host(self) -> str:
+        return urlsplit(self.shipway_base_url).netloc.lower()
 
     @property
     def orders_url(self) -> str:
@@ -114,7 +120,7 @@ class Config:
             telegram_chat_id=_env("TELEGRAM_CHAT_ID"),
             owner_chat_id=_env("OWNER_CHAT_ID"),
             shipway_base_url=_env("SHIPWAY_BASE_URL", "https://app.shipway.com/api"),
-            shipway_orders_path=_env("SHIPWAY_ORDERS_PATH", "/getOrders"),
+            shipway_orders_path=_env("SHIPWAY_ORDERS_PATH", "/getorders"),
             shipway_orders_method=method,
             status_filter=_env("SHIPWAY_STATUS_FILTER"),
             lookback_days=_int("LOOKBACK_DAYS", 1),
