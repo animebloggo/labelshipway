@@ -1,0 +1,71 @@
+name: Daily shipping labels
+
+on:
+  schedule:
+    # 18:20 UTC = 23:50 IST (IST is UTC+5:30).
+    # To change the run time: convert your IST time to UTC and edit below.
+    # Free-tier scheduled runs can be delayed by up to an hour under load.
+    - cron: "20 18 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Log only, send nothing"
+        type: boolean
+        default: true
+
+# Only one run at a time, so two runs can never race on the ledger.
+concurrency:
+  group: daily-labels
+  cancel-in-progress: false
+
+permissions:
+  contents: write # required to commit state/sent.json back
+
+jobs:
+  send-labels:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Send labels
+        run: python send_labels.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SHIPWAY_EMAIL: ${{ secrets.SHIPWAY_EMAIL }}
+          SHIPWAY_LICENSE_KEY: ${{ secrets.SHIPWAY_LICENSE_KEY }}
+          OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          # Repository variables (Settings -> Secrets and variables -> Actions
+          # -> Variables). Unset ones fall back to the defaults in config.py.
+          SHIPWAY_STATUS_FILTER: ${{ vars.SHIPWAY_STATUS_FILTER }}
+          SHIPWAY_BASE_URL: ${{ vars.SHIPWAY_BASE_URL }}
+          SHIPWAY_ORDERS_PATH: ${{ vars.SHIPWAY_ORDERS_PATH }}
+          SHIPWAY_ORDERS_METHOD: ${{ vars.SHIPWAY_ORDERS_METHOD }}
+          LOOKBACK_DAYS: ${{ vars.LOOKBACK_DAYS }}
+          NOTIFY_EMPTY: ${{ vars.NOTIFY_EMPTY }}
+
+      - name: Persist ledger
+        # Runs even if the send failed, so a partial batch is still recorded
+        # and never re-sent.
+        if: always()
+        run: |
+          git config user.name  "label-bot"
+          git config user.email "label-bot@users.noreply.github.com"
+          git add state/sent.json
+          git diff --staged --quiet && exit 0
+          git commit -m "state: labels sent $(TZ=Asia/Kolkata date +%F)"
+          for attempt in 1 2 3 4; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" \
+              && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep $((2 ** attempt))
+          done
+          echo "::error::Could not push the ledger after 4 attempts"
+          exit 1
