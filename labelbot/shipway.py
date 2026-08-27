@@ -286,10 +286,19 @@ class ShipwayClient:
                     entry["records_found"] = len(records)
                     if records:
                         entry["record_keys"] = sorted(records[0])[:40]
-                        sample = normalise_order(records[0])
-                        entry["normalises"] = sample is not None
-                        if sample:
-                            entry["sample_label_host"] = redact_url(sample.label_url)
+                        usable = [o for o in map(normalise_order, records) if o]
+                        entry["records_with_a_label"] = len(usable)
+                        # The statuses this account actually uses -- this is
+                        # what SHIPWAY_STATUS_FILTER has to be set to, and it
+                        # cannot be guessed from the docs.
+                        entry["statuses_seen"] = sorted(
+                            {
+                                str(first_present(r, _STATUS_KEYS) or "(none)")
+                                for r in records
+                            }
+                        )[:25]
+                        if usable:
+                            entry["sample_label_host"] = redact_url(usable[0].label_url)
             except requests.RequestException as exc:
                 entry["error"] = str(exc)
             results.append(entry)

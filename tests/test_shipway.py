@@ -223,3 +223,20 @@ def test_default_probe_candidates_exclude_any_write_endpoint(config):
     client.probe()
     assert all("v2orders" not in url for _m, url, _p in session.calls)
     assert session.calls, "probe should have tried at least one path"
+
+
+def test_probe_reports_the_account_status_strings(config):
+    """The probe has to answer "what do I set SHIPWAY_STATUS_FILTER to?"."""
+    records = [
+        {"order_id": "1", "status": "Ready To Ship", "shipping_url": "https://app.shipway.com/a.pdf"},
+        {"order_id": "2", "status": "Delivered", "shipping_url": "https://app.shipway.com/b.pdf"},
+        {"order_id": "3", "status": "Ready To Ship"},
+    ]
+    session = FakeSession([FakeResponse({"message": records})])
+    entry = ShipwayClient(config, session=session).probe(candidates=["/getorders"])[0]
+
+    assert entry["records_found"] == 3
+    assert entry["records_with_a_label"] == 2
+    assert entry["statuses_seen"] == ["Delivered", "Ready To Ship"]
+    assert entry["sample_label_host"] == "https://app.shipway.com/<redacted>"
+    assert "a.pdf" not in str(entry), "probe output must not leak label paths"
